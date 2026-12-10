@@ -21,6 +21,12 @@ router.post("/turnos/reservar/:turnoId", TurnoController.reservarTurno);
 // Requiere en body: dni, nombre, telefono
 router.post("/turnos/reservar-invitado/:turnoId", TurnoController.reservarTurnoInvitado);
 
+// Vincular un turno de invitado con una ficha de paciente (para abrir su historial)
+router.post(
+    "/turnos/:turnoId/vincular-paciente",
+    TurnoController.vincularPacienteInvitado
+);
+
 // Subir archivo adjunto al turno (imagen o PDF)
 router.post("/turnos/:turnoId/archivo", md_upload, TurnoController.subirArchivoTurno);
 

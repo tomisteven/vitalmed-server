@@ -12,6 +12,7 @@ const path = require("path");
 const mime = require("mime-types");
 const HistorialTurno = require("../models/HistorialTurno");
 const fs = require("fs");
+const crypto = require("crypto");
 
 const {
     S3Client,
@@ -261,6 +262,105 @@ exports.crearVisitaSinTurno = async (req, res) => {
         console.error("Error al registrar visita sin turno:", error);
         res.status(500).send({
             message: "Error al registrar la visita sin turno.",
+        });
+    }
+};
+
+// Vincula un turno de paciente invitado con una ficha de paciente.
+// Si el DNI ya existe, reutiliza esa ficha; si no, crea una nueva.
+exports.vincularPacienteInvitado = async (req, res) => {
+    try {
+        const { turnoId } = req.params;
+        const turno = await Turno.findById(turnoId);
+
+        if (!turno) {
+            return res.status(404).send({ message: "Turno no encontrado." });
+        }
+
+        if (turno.paciente) {
+            return res.status(200).send({
+                message: "El turno ya tiene un paciente vinculado.",
+                pacienteId: turno.paciente,
+                creado: false,
+            });
+        }
+
+        const datosInvitado = turno.pacienteNoRegistrado || {};
+        const nombre = String(datosInvitado.nombre || "").trim();
+        const dni = String(datosInvitado.dni || "").trim();
+        const telefono = String(datosInvitado.telefono || "").trim();
+
+        if (!nombre) {
+            return res.status(400).send({
+                message: "El turno no tiene los datos del paciente invitado.",
+            });
+        }
+
+        let paciente = dni ? await Paciente.findOne({ dni }) : null;
+        let creado = false;
+
+        if (!paciente) {
+            paciente = new Paciente({
+                nombre,
+                dni: dni || undefined,
+                telefono: telefono || undefined,
+                password: crypto.randomBytes(24).toString("hex"),
+                rol: "Paciente",
+            });
+            await paciente.save();
+            creado = true;
+        } else {
+            const cambios = {};
+            if (!paciente.nombre && nombre) cambios.nombre = nombre;
+            if (!paciente.telefono && telefono) cambios.telefono = telefono;
+
+            if (Object.keys(cambios).length > 0) {
+                await Paciente.updateOne(
+                    { _id: paciente._id },
+                    { $set: cambios }
+                );
+            }
+        }
+
+        const doctorId = turno.doctor?._id || turno.doctor;
+        if (doctorId) {
+            await Paciente.updateOne(
+                { _id: paciente._id },
+                { $addToSet: { doctoresAsignados: doctorId } }
+            );
+        }
+
+        turno.paciente = paciente._id;
+        turno.updated_at = Date.now();
+        await turno.save();
+
+        // Vincular también otras citas del mismo DNI para que la ficha
+        // muestre la historia completa del paciente invitado.
+        if (dni) {
+            await Turno.updateMany(
+                {
+                    _id: { $ne: turno._id },
+                    paciente: null,
+                    "pacienteNoRegistrado.dni": dni,
+                },
+                {
+                    $set: {
+                        paciente: paciente._id,
+                        updated_at: Date.now(),
+                    },
+                }
+            );
+        }
+
+        res.status(200).send({
+            message: "Paciente vinculado correctamente.",
+            pacienteId: paciente._id,
+            creado,
+        });
+    } catch (error) {
+        console.error("Error al vincular paciente invitado:", error);
+        res.status(500).send({
+            message: "No se pudo abrir la ficha del paciente.",
         });
     }
 };
@@ -782,8 +882,11 @@ const construirTurnosBandeja = async (turnos, inicioDia, finDia) => {
         const fechaTurno = new Date(turno.fecha);
         const esDeHoy = fechaTurno >= inicioDia && fechaTurno <= finDia;
 
+        const datosInvitado = turno.pacienteNoRegistrado || {};
+        const esInvitado = Boolean(datosInvitado.dni || datosInvitado.nombre);
         let tipoPaciente = "invitado";
-        if (turno.paciente && turno.paciente._id) {
+
+        if (!esInvitado && turno.paciente && turno.paciente._id) {
             const primeraFecha = primeraFechaPorPaciente.get(
                 turno.paciente._id.toString()
             );
