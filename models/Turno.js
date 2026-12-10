@@ -44,7 +44,13 @@ const TurnoSchema = new Schema({
   // Estado del flujo de atención de la cita (independiente del estado de reserva)
   estadoAtencion: {
     type: String,
-    enum: ["agendado", "en_consulta", "pendiente_informe", "informe_completado"],
+    enum: [
+      "agendado",
+      "en_consulta",
+      "pendiente_informe",
+      "informe_completado",
+      "no_asistio",
+    ],
     default: "agendado",
   },
   // Visitas registradas desde la bandeja sin un turno agendado previamente
@@ -52,6 +58,7 @@ const TurnoSchema = new Schema({
   enConsultaAt: { type: Date, default: null },
   pendienteInformeAt: { type: Date, default: null },
   informeCompletadoAt: { type: Date, default: null },
+  noAsistioAt: { type: Date, default: null },
   comentarios: { type: String },
   motivoConsulta: { type: String },
   created_at: { type: Date, default: Date.now },

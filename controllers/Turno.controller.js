@@ -35,6 +35,7 @@ const ESTADOS_ATENCION = [
     "en_consulta",
     "pendiente_informe",
     "informe_completado",
+    "no_asistio",
 ];
 
 // Crear disponibilidad (Admin/Secretaria)
@@ -173,7 +174,10 @@ exports.crearVisitaSinTurno = async (req, res) => {
             });
         }
 
-        if (!ESTADOS_ATENCION.includes(estadoAtencion)) {
+        if (
+            !ESTADOS_ATENCION.includes(estadoAtencion) ||
+            estadoAtencion === "no_asistio"
+        ) {
             return res.status(400).send({
                 message: "Estado de atención inválido.",
             });
@@ -933,21 +937,31 @@ exports.actualizarEstadoAtencion = async (req, res) => {
                 turno.enConsultaAt = null;
                 turno.pendienteInformeAt = null;
                 turno.informeCompletadoAt = null;
+                turno.noAsistioAt = null;
                 break;
             case "en_consulta":
                 turno.enConsultaAt = new Date();
                 turno.pendienteInformeAt = null;
                 turno.informeCompletadoAt = null;
+                turno.noAsistioAt = null;
                 break;
             case "pendiente_informe":
                 turno.enConsultaAt = turno.enConsultaAt || new Date();
                 turno.pendienteInformeAt = new Date();
                 turno.informeCompletadoAt = null;
+                turno.noAsistioAt = null;
                 break;
             case "informe_completado":
                 turno.enConsultaAt = turno.enConsultaAt || new Date();
                 turno.pendienteInformeAt = turno.pendienteInformeAt || new Date();
                 turno.informeCompletadoAt = new Date();
+                turno.noAsistioAt = null;
+                break;
+            case "no_asistio":
+                turno.enConsultaAt = null;
+                turno.pendienteInformeAt = null;
+                turno.informeCompletadoAt = null;
+                turno.noAsistioAt = new Date();
                 break;
             default:
                 break;
