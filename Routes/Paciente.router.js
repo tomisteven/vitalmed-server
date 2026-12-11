@@ -17,6 +17,10 @@ const {
   eliminarDoctorDePaciente,
 } = require("../controllers/Paciente.controller.js");
 
+const {
+  obtenerPreviewVideo,
+} = require("../controllers/VideoPreview.controller.js");
+
 const app = Router();
 
 // Paciente Controller
@@ -30,6 +34,11 @@ app.patch("/paciente/:id", asureAuth, updatePaciente);
 app.post("/paciente/:id/asignar-doctor", asureAuth, asignarDoctorAPaciente);
 app.delete("/paciente/:id", asureAuth, deletePaciente);
 app.get("/paciente/:id/documentos", asureAuth, getDocumentsGroupedByName);
+app.post(
+  "/paciente/:id/documento/:idDoc/preview-video",
+  asureAuth,
+  obtenerPreviewVideo
+);
 app.post("/paciente/:id/agregar-nota", asureAuth, agregarNotasAlPaciente);
 app.patch("/paciente/:id/editar-nota", asureAuth, editarNotaDelPaciente);
 

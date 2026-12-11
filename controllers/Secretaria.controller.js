@@ -105,6 +105,21 @@ const eliminarDocumentoDePaciente = async (req, res) => {
     const command = new DeleteObjectCommand(params);
     await s3.send(command);
 
+    // Eliminar también la vista previa convertida, si existe.
+    try {
+      await s3.send(
+        new DeleteObjectCommand({
+          Bucket: "dicom-medical",
+          Key: `previews/${idDoc}.mp4`,
+        })
+      );
+    } catch (previewError) {
+      console.warn(
+        "No se pudo eliminar la vista previa del video:",
+        previewError.message
+      );
+    }
+
     // Eliminar del array de documentos
     paciente.documentos = paciente.documentos.filter(
       (doc) => doc._id.toString() !== idDoc
