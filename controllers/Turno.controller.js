@@ -328,6 +328,10 @@ exports.vincularPacienteInvitado = async (req, res) => {
                 { _id: paciente._id },
                 { $addToSet: { doctoresAsignados: doctorId } }
             );
+            await Doctor.updateOne(
+                { _id: doctorId },
+                { $addToSet: { pacientes: paciente._id } }
+            );
         }
 
         turno.paciente = paciente._id;

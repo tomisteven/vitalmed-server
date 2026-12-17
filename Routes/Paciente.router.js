@@ -21,6 +21,10 @@ const {
   obtenerPreviewVideo,
 } = require("../controllers/VideoPreview.controller.js");
 
+const {
+  obtenerUrlDescargaDocumento,
+} = require("../controllers/Descarga.controller.js");
+
 const app = Router();
 
 // Paciente Controller
@@ -38,6 +42,11 @@ app.post(
   "/paciente/:id/documento/:idDoc/preview-video",
   asureAuth,
   obtenerPreviewVideo
+);
+app.get(
+  "/paciente/:id/documento/:idDoc/descargar",
+  asureAuth,
+  obtenerUrlDescargaDocumento
 );
 app.post("/paciente/:id/agregar-nota", asureAuth, agregarNotasAlPaciente);
 app.patch("/paciente/:id/editar-nota", asureAuth, editarNotaDelPaciente);

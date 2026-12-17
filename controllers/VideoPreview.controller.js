@@ -83,7 +83,9 @@ const obtenerPreviewVideo = async (req, res) => {
     console.error("Error al preparar la vista previa del video:", error);
     return res.status(500).json({
       message:
+        error.message ||
         "No se pudo preparar la vista previa del video. Podés descargarlo o abrirlo original.",
+      codigo: error.codigo || "DESCONOCIDO",
     });
   }
 };

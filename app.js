@@ -26,6 +26,19 @@ app.use(bodyParser.urlencoded({ limit: "100mb", extended: true }));
 app.use(cookieParser());
 app.use(cors());
 
+// Evitar que navegadores o proxies cacheen respuestas de la API.
+app.use((req, res, next) => {
+  if (
+    req.originalUrl.startsWith("/api") ||
+    req.originalUrl.startsWith("/auth")
+  ) {
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+  }
+  next();
+});
+
 // Middleware para sanitizar respuestas y registrar logs de errores
 const Log = require('./models/Log');
 const { sanitizar } = require('./utils/sanitizar');
