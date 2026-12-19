@@ -12,7 +12,6 @@ const path = require("path");
 const mime = require("mime-types");
 const HistorialTurno = require("../models/HistorialTurno");
 const fs = require("fs");
-const crypto = require("crypto");
 
 const {
     S3Client,
@@ -299,12 +298,16 @@ exports.vincularPacienteInvitado = async (req, res) => {
         let paciente = dni ? await Paciente.findOne({ dni }) : null;
         let creado = false;
 
+        const usuarioInvitado = dni || telefono || nombre;
+        const passwordInvitado = dni || telefono || usuarioInvitado;
+
         if (!paciente) {
             paciente = new Paciente({
                 nombre,
                 dni: dni || undefined,
                 telefono: telefono || undefined,
-                password: crypto.randomBytes(24).toString("hex"),
+                usuario: usuarioInvitado,
+                password: passwordInvitado,
                 rol: "Paciente",
             });
             await paciente.save();
@@ -313,6 +316,18 @@ exports.vincularPacienteInvitado = async (req, res) => {
             const cambios = {};
             if (!paciente.nombre && nombre) cambios.nombre = nombre;
             if (!paciente.telefono && telefono) cambios.telefono = telefono;
+
+            const usuarioActual = String(paciente.usuario || "").trim();
+            if (!usuarioActual) {
+                cambios.usuario =
+                    dni ||
+                    String(paciente.email || "").trim() ||
+                    telefono ||
+                    nombre;
+                if (dni) cambios.password = dni;
+            } else if (!paciente.password && dni) {
+                cambios.password = dni;
+            }
 
             if (Object.keys(cambios).length > 0) {
                 await Paciente.updateOne(

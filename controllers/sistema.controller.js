@@ -4,9 +4,20 @@ const Doctor = require("../models/Doctor");
 const Turno = require("../models/Turno");
 const Estudio = require("../models/Estudio");
 
+const ESCAPAR_REGEX = (valor = "") =>
+  String(valor).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 const login = async (req, res) => {
   try {
-    const { usuario, password } = req.body;
+    const usuario = String(req.body.usuario || "").trim();
+    const password = req.body.password;
+
+    if (!usuario || !password) {
+      return res.status(400).json({
+        message: "Usuario y contraseña son obligatorios",
+        ok: false,
+      });
+    }
 
     const secretaria = await Secretaria.findOne({ usuario });
 
@@ -17,31 +28,42 @@ const login = async (req, res) => {
         ok: true,
         rol: "secretaria",
       });
-    } else {
-      const doctor = await Doctor.findOne({ usuario });
-      if (doctor && doctor.password === password) {
-        return res.json({
-          message: "Doctor logueado",
-          usuario: doctor,
-          ok: true,
-          rol: "doctor",
-        });
-      } else {
-        const paciente = await Paciente.findOne({
-          usuario
-        });
-        if (paciente && paciente.password === password) {
-          return res.json({
-            message: "Paciente logueado",
-            usuario: paciente,
-            ok: true,
-            rol: "paciente",
-          });
-        } else {
-          return res.status(400).json({ message: "Usuario no encontrado" });
-        }
-      }
     }
+
+    const doctor = await Doctor.findOne({ usuario });
+
+    if (doctor && doctor.password === password) {
+      return res.json({
+        message: "Doctor logueado",
+        usuario: doctor,
+        ok: true,
+        rol: "doctor",
+      });
+    }
+
+    let paciente = await Paciente.findOne({ usuario });
+    if (!paciente) {
+      paciente = await Paciente.findOne({
+        usuario: new RegExp(`^${ESCAPAR_REGEX(usuario)}$`, "i"),
+      });
+    }
+    if (!paciente) {
+      paciente = await Paciente.findOne({ dni: usuario });
+    }
+
+    if (paciente && paciente.password === password) {
+      return res.json({
+        message: "Paciente logueado",
+        usuario: paciente,
+        ok: true,
+        rol: "paciente",
+      });
+    }
+
+    return res.status(400).json({
+      message: "Usuario o contraseña incorrectos",
+      ok: false,
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

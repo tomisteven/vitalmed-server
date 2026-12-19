@@ -3,6 +3,60 @@ const Paciente = require("../models/Paciente");
 const Turno = require("../models/Turno");
 const mongoose = require("mongoose");
 
+const CAMPOS_PACIENTE = [
+    "nombre",
+    "usuario",
+    "edad",
+    "fechaNacimiento",
+    "email",
+    "dni",
+    "password",
+    "obraSocial",
+    "telefono",
+    "direccion",
+    "localidad",
+    "provincia",
+    "nacimiento",
+    "pais",
+    "estado",
+    "motivoBaja",
+    "observaciones",
+];
+
+const ESCAPAR_REGEX = (valor = "") =>
+    String(valor).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const limpiarTexto = (valor = "") =>
+    valor === undefined || valor === null ? "" : String(valor).trim();
+
+const normalizarNombre = (valor = "") =>
+    limpiarTexto(valor).replace(/\s+/g, " ");
+
+const normalizarFecha = (valor) => {
+    if (valor === undefined || valor === null || valor === "") {
+        return { valida: true, valor: undefined };
+    }
+
+    const fecha = new Date(valor);
+    if (Number.isNaN(fecha.getTime())) {
+        return { valida: false, valor: undefined };
+    }
+
+    return { valida: true, valor: fecha };
+};
+
+const buscarUsuarioDuplicado = (usuario, idExcluir) => {
+    const filtro = {
+        usuario: new RegExp(`^${ESCAPAR_REGEX(usuario)}$`, "i"),
+    };
+
+    if (idExcluir) {
+        filtro._id = { $ne: idExcluir };
+    }
+
+    return Paciente.findOne(filtro);
+};
+
 const getPacientes = async (req, res) => {
   try {
     const pacientes = await Paciente.find();
@@ -135,18 +189,199 @@ const agregarNotasAlPaciente = async (req, res) => {
 
 const updatePaciente = async (req, res) => {
   try {
-    const datos = { ...req.body };
+    const paciente = await Paciente.findById(req.params.id);
 
-    if (!String(datos.password || "").trim()) {
-      delete datos.password;
+    if (!paciente) {
+      return res.status(404).json({ message: "Paciente no encontrado", ok: false });
     }
 
-    await Paciente.findOneAndUpdate({ _id: req.params.id }, datos, {
-      includeResultMetadata: true,
+    const body = req.body || {};
+    const datos = {};
+
+    CAMPOS_PACIENTE.forEach((campo) => {
+      if (body[campo] !== undefined && body[campo] !== null) {
+        datos[campo] = body[campo];
+      }
     });
-    res.json({ message: "Paciente actualizado", ok: true });
+
+    Object.keys(datos).forEach((campo) => {
+      if (typeof datos[campo] === "string") {
+        datos[campo] = datos[campo].trim();
+      }
+    });
+
+    if (datos.nombre !== undefined) {
+      datos.nombre = normalizarNombre(datos.nombre);
+      if (!datos.nombre) {
+        return res.status(400).json({
+          message: "El nombre del paciente es obligatorio.",
+          ok: false,
+        });
+      }
+    }
+
+    const dniAnterior = limpiarTexto(paciente.dni);
+    const dni = datos.dni !== undefined ? limpiarTexto(datos.dni) : dniAnterior;
+
+    if (datos.dni !== undefined && !dni) {
+      return res.status(400).json({
+        message: "La cédula de identidad es obligatoria.",
+        ok: false,
+      });
+    }
+
+    if (dni) {
+      datos.dni = dni;
+    }
+
+    if (datos.fechaNacimiento !== undefined) {
+      const fecha = normalizarFecha(datos.fechaNacimiento);
+      if (!fecha.valida) {
+        return res.status(400).json({
+          message: "La fecha de nacimiento no es válida.",
+          ok: false,
+        });
+      }
+
+      if (fecha.valor) {
+        datos.fechaNacimiento = fecha.valor;
+      } else {
+        delete datos.fechaNacimiento;
+      }
+    }
+
+    if (datos.nacimiento !== undefined) {
+      const fecha = normalizarFecha(datos.nacimiento);
+      if (!fecha.valida) {
+        return res.status(400).json({
+          message: "La fecha de nacimiento no es válida.",
+          ok: false,
+        });
+      }
+
+      if (fecha.valor) {
+        datos.nacimiento = fecha.valor;
+      } else {
+        delete datos.nacimiento;
+      }
+    }
+
+    if (datos.password !== undefined) {
+      const password = limpiarTexto(datos.password);
+      if (password) {
+        datos.password = password;
+      } else {
+        delete datos.password;
+      }
+    }
+
+    // Si la contraseña era la cédula anterior y se corrigió la cédula,
+    // mantener la regla de que la contraseña sea la cédula.
+    if (
+      datos.password === undefined &&
+      dni &&
+      dni !== dniAnterior &&
+      limpiarTexto(paciente.password) === dniAnterior
+    ) {
+      datos.password = dni;
+    }
+
+    const email =
+      datos.email !== undefined
+        ? limpiarTexto(datos.email)
+        : limpiarTexto(paciente.email);
+
+    if (datos.email !== undefined) {
+      datos.email = email;
+    }
+
+    const usuarioAnterior = limpiarTexto(paciente.usuario);
+    let usuarioFinal =
+      datos.usuario !== undefined
+        ? limpiarTexto(datos.usuario)
+        : usuarioAnterior;
+
+    if (
+      datos.usuario === undefined &&
+      usuarioAnterior &&
+      usuarioAnterior === dniAnterior &&
+      dni !== dniAnterior
+    ) {
+      usuarioFinal = dni || email;
+    }
+
+    if (!usuarioFinal) {
+      usuarioFinal = dni || email;
+    }
+
+    if (!usuarioFinal) {
+      return res.status(400).json({
+        message: "Debe indicar un usuario, cédula o email.",
+        ok: false,
+      });
+    }
+
+    datos.usuario = usuarioFinal;
+
+    if (dni && dni !== dniAnterior) {
+      const existeDni = await Paciente.findOne({
+        _id: { $ne: paciente._id },
+        dni,
+      });
+
+      if (existeDni) {
+        return res.status(400).json({
+          message: "Ya existe un paciente con ese DNI.",
+          ok: false,
+        });
+      }
+    }
+
+    if (
+      !usuarioAnterior ||
+      usuarioFinal.toLowerCase() !== usuarioAnterior.toLowerCase()
+    ) {
+      const existeUsuario = await buscarUsuarioDuplicado(
+        usuarioFinal,
+        paciente._id
+      );
+
+      if (existeUsuario) {
+        return res.status(400).json({
+          message: "Ya existe un paciente con ese usuario.",
+          ok: false,
+        });
+      }
+    }
+
+    Object.assign(paciente, datos);
+    paciente.updated_at = new Date();
+    await paciente.save();
+
+    return res.json({
+      message: "Paciente actualizado",
+      ok: true,
+      paciente,
+    });
   } catch (error) {
-    res.status(500).json({ message: error.message, ok: false });
+    if (error?.code === 11000) {
+      const campo = Object.keys(error.keyPattern || {})[0];
+
+      if (campo === "password") {
+        return res.status(400).json({
+          message:
+            "La contraseña ya está en uso. Probá con otra o dejá vacío para usar la cédula.",
+          ok: false,
+        });
+      }
+
+      return res.status(400).json({
+        message: "Ya existe un paciente con esos datos.",
+        ok: false,
+      });
+    }
+
+    return res.status(500).json({ message: error.message, ok: false });
   }
 };
 
@@ -303,24 +538,135 @@ const getPaciente = async (req, res) => {
 
 const createPaciente = async (req, res) => {
   try {
-    const { dni, password } = req.body;
-    const pacienteExistente = await Paciente.findOne({ dni });
-    if (pacienteExistente) {
-      return res
-        .status(400)
-        .json({ message: "Ya existe un paciente con ese DNI", ok: false });
+    const body = req.body || {};
+    const nombre = normalizarNombre(body.nombre);
+    const dni = limpiarTexto(body.dni);
+    const email = limpiarTexto(body.email);
+    const telefono = limpiarTexto(body.telefono);
+
+    if (!nombre) {
+      return res.status(400).json({
+        message: "El nombre del paciente es obligatorio.",
+        ok: false,
+      });
     }
 
-    const paciente = new Paciente(req.body);
-    if (password) {
-      paciente.password = password;
-    } else {
-      paciente.password = dni;
+    if (!dni) {
+      return res.status(400).json({
+        message: "La cédula de identidad es obligatoria.",
+        ok: false,
+      });
     }
+
+    const usuario = limpiarTexto(body.usuario) || dni || email;
+
+    if (!usuario) {
+      return res.status(400).json({
+        message: "Debe indicar un usuario, cédula o email.",
+        ok: false,
+      });
+    }
+
+    const password = limpiarTexto(body.password) || dni;
+
+    if (!password) {
+      return res.status(400).json({
+        message: "No se pudo definir la contraseña del paciente.",
+        ok: false,
+      });
+    }
+
+    const pacienteExistente = await Paciente.findOne({ dni });
+    if (pacienteExistente) {
+      return res.status(400).json({
+        message: "Ya existe un paciente con ese DNI.",
+        ok: false,
+      });
+    }
+
+    const usuarioExistente = await buscarUsuarioDuplicado(usuario);
+    if (usuarioExistente) {
+      return res.status(400).json({
+        message: "Ya existe un paciente con ese usuario.",
+        ok: false,
+      });
+    }
+
+    const payload = {};
+    CAMPOS_PACIENTE.forEach((campo) => {
+      if (body[campo] !== undefined && body[campo] !== null) {
+        payload[campo] =
+          typeof body[campo] === "string" ? body[campo].trim() : body[campo];
+      }
+    });
+
+    payload.nombre = nombre;
+    payload.dni = dni;
+    payload.email = email;
+    payload.telefono = telefono;
+    payload.usuario = usuario;
+    payload.password = password;
+    payload.rol = "Paciente";
+
+    if (payload.fechaNacimiento !== undefined) {
+      const fecha = normalizarFecha(payload.fechaNacimiento);
+      if (!fecha.valida) {
+        return res.status(400).json({
+          message: "La fecha de nacimiento no es válida.",
+          ok: false,
+        });
+      }
+
+      if (fecha.valor) {
+        payload.fechaNacimiento = fecha.valor;
+      } else {
+        delete payload.fechaNacimiento;
+      }
+    }
+
+    if (payload.nacimiento !== undefined) {
+      const fecha = normalizarFecha(payload.nacimiento);
+      if (!fecha.valida) {
+        return res.status(400).json({
+          message: "La fecha de nacimiento no es válida.",
+          ok: false,
+        });
+      }
+
+      if (fecha.valor) {
+        payload.nacimiento = fecha.valor;
+      } else {
+        delete payload.nacimiento;
+      }
+    }
+
+    const paciente = new Paciente(payload);
     await paciente.save();
-    res.json({ message: "Paciente creado", paciente, ok: true });
+
+    return res.status(201).json({
+      message: "Paciente creado",
+      paciente,
+      ok: true,
+    });
   } catch (error) {
-    res.status(500).json({ message: error.message, ok: false });
+    if (error?.code === 11000) {
+      const campo = Object.keys(error.keyPattern || {})[0];
+
+      if (campo === "password") {
+        return res.status(400).json({
+          message:
+            "La contraseña ya está en uso. Probá con otra o dejá vacío para usar la cédula.",
+          ok: false,
+        });
+      }
+
+      return res.status(400).json({
+        message: "Ya existe un paciente con esos datos.",
+        ok: false,
+      });
+    }
+
+    return res.status(500).json({ message: error.message, ok: false });
   }
 };
 
